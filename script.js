@@ -1,454 +1,229 @@
-(function () {
+(() => {
   "use strict";
 
-  var form = document.getElementById("url-form");
-  var urlInput = document.getElementById("url-input");
-  var inputWrap = document.getElementById("input-wrap");
-  var pasteBtn = document.getElementById("paste-btn");
-  var analyzeBtn = document.getElementById("analyze-btn");
-  var analyzeLabel = document.getElementById("analyze-label");
-  var formStatus = document.getElementById("form-status");
+  const byId = (id) => document.getElementById(id);
+  const form = byId("url-form");
+  const input = byId("url-input");
+  const paste = byId("paste-btn");
+  const format = byId("format");
+  const quality = byId("quality");
+  const auto = byId("auto");
+  const analyze = byId("analyze-btn");
+  const preview = byId("preview");
+  const progress = byId("progress");
+  const zone = byId("progress-zone");
+  const actions = byId("actions");
+  const save = byId("save-link");
+  const status = byId("status");
+  let busy = false;
+  let expiryTimer;
 
-  var resultCard = document.getElementById("result-card");
-  var thumb = document.getElementById("thumb");
-  var platformBadge = document.getElementById("platform-badge");
-  var durationBadge = document.getElementById("duration-badge");
-  var resultTitle = document.getElementById("result-title");
-  var resultDuration = document.getElementById("result-duration");
-  var resultPlatform = document.getElementById("result-platform");
-  var resultRes = document.getElementById("result-res");
+  function message(text = "", kind = "") {
+    status.textContent = text;
+    status.className = kind;
+  }
 
-  var qualityChips = document.getElementById("quality-chips");
-  var formatChips = document.getElementById("format-chips");
-  var fileSizeEl = document.getElementById("file-size");
+  function setBusy(value, label = "Download") {
+    busy = value;
+    for (const control of form.elements) control.disabled = value;
+    analyze.disabled = value;
+    byId("download-label").textContent = label;
+    form.setAttribute("aria-busy", String(value));
+  }
 
-  var downloadBtn = document.getElementById("download-btn");
-  var downloadLabel = document.getElementById("download-label");
-  var resetBtn = document.getElementById("reset-btn");
-  var progressZone = document.getElementById("progress-zone");
-  var progressBar = document.getElementById("progress-bar");
-  var progressFill = document.getElementById("progress-fill");
-  var progressPct = document.getElementById("progress-pct");
-  var dlStatus = document.getElementById("dl-status");
+  function updateOptions() {
+    byId("quality-label").hidden = format.value === "mp3";
+    analyze.hidden = auto.checked;
+    byId("hint").textContent = auto.checked
+      ? "Paste a public video link to start downloading automatically."
+      : "Paste a public video link, choose a format and press Download.";
+  }
 
-  var ORIGIN =
-    location.protocol === "http:" || location.protocol === "https:"
-      ? location.origin
-      : "";
+  function clearResult() {
+    clearTimeout(expiryTimer);
+    zone.hidden = actions.hidden = true;
+    save.removeAttribute("href");
+    message();
+  }
 
-  var analyzing = false;
-  var downloading = false;
-  var eventSource = null;
-  var streamSettled = false;
-  var displayedPercent = 0;
+  function resetLink() {
+    clearResult();
+    preview.hidden = true;
+    for (const option of quality.options) option.disabled = false;
+  }
 
-  var QUALITY_BASE_MB = {
-    "2160": 480,
-    "1440": 320,
-    "1080": 150,
-    "720": 85,
-    "480": 45,
-    "360": 26
-  };
-
-  var FORMAT_MULT = {
-    mp4: 1,
-    webm: 0.9,
-    mp3: 0.04
-  };
-
-  var TINTS = {
-    "YouTube": { tint: [255, 84, 84], tint2: [255, 157, 77] },
-    "Vimeo": { tint: [84, 200, 255], tint2: [94, 129, 255] },
-    "TikTok": { tint: [120, 130, 255], tint2: [255, 94, 178] },
-    "Instagram": { tint: [255, 94, 178], tint2: [155, 89, 255] },
-    "X / Twitter": { tint: [96, 165, 250], tint2: [122, 125, 255] },
-    "Facebook": { tint: [77, 145, 255], tint2: [84, 200, 255] },
-    "Dailymotion": { tint: [160, 94, 255], tint2: [84, 200, 255] },
-    "Generic": { tint: [84, 200, 255], tint2: [122, 125, 255] }
-  };
-
-  var state = {
-    platform: "Generic",
-    duration: 0,
-    quality: "1080",
-    format: "mp4",
-    session: null
-  };
-
-  function isValidUrl(value) {
-    var candidate = value.trim();
-    if (!candidate) return false;
-    if (!/^https?:\/\//i.test(candidate)) candidate = "https://" + candidate;
-    try {
-      var parsed = new URL(candidate);
-      return /^https?:$/i.test(parsed.protocol) && parsed.hostname.indexOf(".") > 0;
-    } catch (e) {
-      return false;
+  function showProgress(percent, text) {
+    zone.hidden = false;
+    if (Number.isFinite(percent)) {
+      progress.value = percent;
+      byId("percent").textContent = percent + "%";
+    } else {
+      progress.removeAttribute("value");
+      byId("percent").textContent = "";
     }
+    message(text);
   }
 
-  function apiUrl(path) {
-    return ORIGIN + path;
+  function fileSize(bytes) {
+    return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.ceil(bytes / 1024) + " KB";
   }
 
-  function formatDuration(seconds) {
-    var h = Math.floor(seconds / 3600);
-    var m = Math.floor((seconds % 3600) / 60);
-    var s = seconds % 60;
-    var mm = m < 10 ? "0" + m : String(m);
-    var ss = s < 10 ? "0" + s : String(s);
-    return h > 0 ? h + ":" + mm + ":" + ss : m + ":" + ss;
+  function showPreview(data) {
+    const duration = data.duration;
+    const details = [data.title, data.platform];
+    if (duration) details.push(Math.floor(duration / 60) + ":" + String(duration % 60).padStart(2, "0"));
+    const heights = data.heights || [];
+    if (heights.length) details.push("Up to " + heights[0] + "p");
+    preview.textContent = details.join(" · ");
+    preview.hidden = false;
+    const options = Array.from(quality.options);
+    const available = options.filter((option) => heights.includes(Number(option.value)));
+    if (available.length) {
+      const preferred = Number(quality.value);
+      for (const option of options) option.disabled = !available.includes(option);
+      quality.value = (available.find((option) => Number(option.value) <= preferred) || available.at(-1)).value;
+    }
+    message();
   }
 
-  function formatSpeed(bytesPerSec) {
-    if (!bytesPerSec) return "";
-    var mb = bytesPerSec / 1048576;
-    return mb >= 1 ? mb.toFixed(1) + " MB/s" : Math.round(bytesPerSec / 1024) + " KB/s";
-  }
-
-  function estimateSize() {
-    var base = QUALITY_BASE_MB[state.quality] || 150;
-    var mult = FORMAT_MULT[state.format] || 1;
-    var durFactor = state.duration > 0 ? Math.min(3, Math.max(0.5, state.duration / 90)) : 1;
-    var size = base * mult * durFactor;
-    if (state.format === "mp3") return (size * 0.9).toFixed(1) + " MB";
-    return Math.round(size) + " MB";
-  }
-
-  function setFormStatus(message, kind) {
-    formStatus.textContent = message;
-    formStatus.className = "status" + (kind ? " is-" + kind : "");
-  }
-
-  function getActiveChip(container) {
-    var active = container.querySelector(".chip.active");
-    return active ? active.getAttribute("data-value") : null;
-  }
-
-  function refreshFileSize() {
-    state.quality = getActiveChip(qualityChips) || "1080";
-    state.format = getActiveChip(formatChips) || "mp4";
-    fileSizeEl.textContent = "≈ " + estimateSize();
-    var qualityLabel = state.format === "mp3" ? "Audio only" : state.quality + "p";
-    resultRes.textContent = qualityLabel;
-  }
-
-  function applyAvailableHeights(heights) {
-    var chips = Array.prototype.slice.call(qualityChips.querySelectorAll(".chip"));
-    var maxH = 0;
-    (heights || []).forEach(function (h) {
-      if (typeof h === "number" && h > maxH) maxH = h;
+  async function post(endpoint, payload) {
+    if (!/^https?:$/.test(location.protocol)) {
+      throw new Error("Start the app with Start.cmd or python server.py, then open the local address.");
+    }
+    const response = await fetch("/api/" + endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout?.(120000)
     });
-    function enableAll() {
-      chips.forEach(function (c) {
-        c.disabled = false;
-        c.removeAttribute("title");
-      });
-    }
-    if (!maxH) {
-      enableAll();
-      return;
-    }
-    var anyEnabled = false;
-    chips.forEach(function (c) {
-      var v = parseInt(c.getAttribute("data-value"), 10) || 0;
-      if (v <= maxH) {
-        c.disabled = false;
-        c.removeAttribute("title");
-        anyEnabled = true;
-      } else {
-        c.disabled = true;
-        c.setAttribute("title", "Not available for this video");
+    const data = await response.json().catch(() => null);
+    if (!data) throw new Error("The Python server is unavailable. Open the app through server.py.");
+    if (!response.ok) throw new Error(data.error || "Could not start. Please retry.");
+    return data;
+  }
+
+  function waitForFile(session) {
+    return new Promise((resolve, reject) => {
+      const stream = new EventSource("/api/events?session=" + encodeURIComponent(session));
+      let retries = 0;
+      function fail(reason) {
+        stream.close();
+        reject(new Error(reason));
       }
-    });
-    if (!anyEnabled) {
-      enableAll();
-      return;
-    }
-    var active = qualityChips.querySelector(".chip.active");
-    if (!active || active.disabled) {
-      chips.forEach(function (c) {
-        c.classList.remove("active");
+      stream.addEventListener("progress", (event) => {
+        const data = JSON.parse(event.data);
+        const speed = data.speed ? " · " + fileSize(data.speed) + "/s" : "";
+        showProgress(data.percent, data.phase + "…" + speed);
       });
-      var best = null;
-      var bestV = -1;
-      chips.forEach(function (c) {
-        if (c.disabled) return;
-        var v = parseInt(c.getAttribute("data-value"), 10) || 0;
-        if (v > bestV) {
-          bestV = v;
-          best = c;
+      stream.addEventListener("done", (event) => {
+        stream.close();
+        resolve(JSON.parse(event.data));
+      });
+      stream.addEventListener("failed", (event) => fail(JSON.parse(event.data).message));
+      stream.onerror = () => {
+        if (stream.readyState === EventSource.CLOSED || ++retries > 4) {
+          fail("Download connection lost. Check the server and try again.");
+        } else {
+          message("Reconnecting…");
         }
-      });
-      if (best) best.classList.add("active");
-    }
-  }
-
-  function bindChipGroup(container) {
-    container.addEventListener("click", function (e) {
-      var chip = e.target.closest(".chip");
-      if (!chip) return;
-      container.querySelectorAll(".chip").forEach(function (c) {
-        c.classList.remove("active");
-      });
-      chip.classList.add("active");
-      refreshFileSize();
+      };
     });
   }
 
-  function backendUnreachableError(err) {
-    if (!ORIGIN) {
-      return "Backend required: run “python server.py” in the project folder, then open http://127.0.0.1:8321";
-    }
-    if (err && err.name === "TypeError") {
-      return "Cannot reach the backend server. Is “python server.py” running?";
-    }
-    return err && err.message ? err.message : "Request failed.";
+  function offerSave(session, data) {
+    showProgress(100, "");
+    const info = [data.filename, fileSize(data.size)];
+    if (data.ext !== "mp3" && data.height) info.push(data.height + "p");
+    message("Ready to save · " + info.join(" · "), "success");
+    save.href = "/api/file?session=" + encodeURIComponent(session);
+    save.download = data.filename;
+    save.hidden = actions.hidden = false;
+    expiryTimer = setTimeout(() => {
+      save.hidden = true;
+      message("Save link expired. Press Download to prepare another copy.");
+    }, data.expiresIn * 1000);
+    save.click();
   }
 
-  function setupAnalysis() {
-    analyzing = true;
-    analyzeBtn.disabled = true;
-    analyzeBtn.classList.add("is-loading");
-    analyzeLabel.textContent = "Analyzing…";
-    urlInput.disabled = true;
-    setFormStatus("Scanning video sources…", "");
-  }
-
-  function clearAnalysis() {
-    analyzing = false;
-    analyzeBtn.disabled = false;
-    analyzeBtn.classList.remove("is-loading");
-    analyzeLabel.textContent = "Analyze Video";
-    urlInput.disabled = false;
-  }
-
-  function finishAnalysis(data) {
-    clearAnalysis();
-
-    state.platform = data.platform || "Generic";
-    state.duration = data.duration || 0;
-
-    resultTitle.textContent = data.title || "Untitled video";
-    resultDuration.textContent = formatDuration(state.duration);
-    resultPlatform.textContent = state.platform;
-    durationBadge.textContent = formatDuration(state.duration);
-    platformBadge.textContent = state.platform;
-
-    var palette = TINTS[state.platform] || TINTS.Generic;
-    thumb.style.setProperty("--tint-rgb", palette.tint.join(", "));
-    thumb.style.setProperty("--tint-2-rgb", palette.tint2.join(", "));
-
-    resetDownloadState();
-    resultCard.hidden = false;
-    applyAvailableHeights(data.heights);
-    refreshFileSize();
-    setFormStatus("Video found on " + state.platform + ".", "ok");
-    resultCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }
-
-  async function runAnalysis() {
-    setupAnalysis();
-    try {
-      var res = await fetch(apiUrl("/api/analyze"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: urlInput.value })
-      });
-      var data = await res.json().catch(function () {
-        return {};
-      });
-      if (!res.ok) throw new Error(data.error || "Analysis failed (HTTP " + res.status + ").");
-      finishAnalysis(data);
-    } catch (err) {
-      clearAnalysis();
-      setFormStatus(backendUnreachableError(err), "error");
-    }
-  }
-
-  function closeStream() {
-    if (eventSource) {
-      eventSource.close();
-      eventSource = null;
-    }
-  }
-
-  function resetDownloadState() {
-    closeStream();
-    streamSettled = false;
-    downloading = false;
-    displayedPercent = 0;
-    state.session = null;
-    downloadBtn.disabled = false;
-    downloadLabel.textContent = "Download";
-    resetBtn.classList.add("hidden");
-    progressZone.hidden = true;
-    progressFill.style.width = "0%";
-    progressBar.setAttribute("aria-valuenow", "0");
-    progressPct.textContent = "0%";
-    dlStatus.textContent = "Preparing…";
-    dlStatus.className = "status";
-  }
-
-  function phaseText(percent) {
-    if (percent < 5) return "Fetching stream…";
-    if (percent < 95) return "Downloading…";
-    return "Finishing…";
-  }
-
-  async function startDownload() {
-    if (downloading) return;
-    downloading = true;
-    streamSettled = false;
-    downloadBtn.disabled = true;
-    downloadLabel.textContent = "Starting…";
-    progressZone.hidden = false;
-    resetBtn.classList.add("hidden");
-    progressFill.style.width = "0%";
-    progressPct.textContent = "0%";
-    dlStatus.textContent = "Contacting server…";
-    dlStatus.className = "status";
-    displayedPercent = 0;
-    try {
-      var res = await fetch(apiUrl("/api/download"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: urlInput.value, quality: state.quality, format: state.format })
-      });
-      var data = await res.json().catch(function () {
-        return {};
-      });
-      if (!res.ok) throw new Error(data.error || "Download failed to start.");
-      streamProgress(data.session);
-    } catch (err) {
-      failDownload(backendUnreachableError(err));
-    }
-  }
-
-  function streamProgress(session) {
-    state.session = session;
-    closeStream();
-    eventSource = new EventSource(apiUrl("/api/events?session=" + encodeURIComponent(session)));
-    eventSource.addEventListener("progress", function (e) {
-      var d = JSON.parse(e.data);
-      var p = d.percent || 0;
-      if (p > displayedPercent) displayedPercent = p;
-      var shown = Math.min(100, displayedPercent);
-      var rounded = Math.floor(shown);
-      progressFill.style.width = shown + "%";
-      progressPct.textContent = rounded + "%";
-      progressBar.setAttribute("aria-valuenow", String(rounded));
-      var speed = d.speed ? " · " + formatSpeed(d.speed) : "";
-      dlStatus.textContent = phaseText(shown) + speed;
-    });
-    eventSource.addEventListener("done", function (e) {
-      var d = JSON.parse(e.data);
-      streamSettled = true;
-      closeStream();
-      completeDownload(d);
-    });
-    eventSource.addEventListener("failed", function (e) {
-      var d = JSON.parse(e.data);
-      streamSettled = true;
-      closeStream();
-      failDownload(d.message || "Download failed.");
-    });
-    eventSource.onerror = function () {
-      if (streamSettled) return;
-      dlStatus.textContent = "Connection interrupted — retrying…";
-    };
-  }
-
-  function heightNote(d) {
-    if (state.format === "mp3" || !d.height) return "";
-    if (String(d.height) === state.quality) return "";
-    return d.height + "p delivered (" + state.quality + "p not available for this video)";
-  }
-
-  function completeDownload(d) {
-    downloading = false;
-    downloadBtn.disabled = false;
-    downloadLabel.textContent = "Ready ✓";
-    resetBtn.classList.remove("hidden");
-    progressFill.style.width = "100%";
-    progressPct.textContent = "100%";
-    progressBar.setAttribute("aria-valuenow", "100");
-    var note = heightNote(d);
-    dlStatus.textContent =
-      "Download complete" + (note ? " — " + note : "") + ". " + (d.filename || "File saved.");
-    dlStatus.className = "status is-ok";
-    var link = document.createElement("a");
-    link.href = apiUrl("/api/file?session=" + encodeURIComponent(state.session));
-    link.download = d.filename || "video";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  }
-
-  function failDownload(message) {
-    downloading = false;
-    downloadBtn.disabled = false;
-    downloadLabel.textContent = "Download";
-    dlStatus.textContent = message;
-    dlStatus.className = "status is-error";
-  }
-
-  function resetAll() {
-    resetDownloadState();
-    resultCard.hidden = true;
-    urlInput.value = "";
-    urlInput.focus();
-    setFormStatus("", "");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  async function pasteFromClipboard() {
-    urlInput.focus();
-    try {
-      var text = await navigator.clipboard.readText();
-      if (text) {
-        urlInput.value = text.trim();
-        setFormStatus("Link pasted from clipboard.", "ok");
-      } else {
-        setFormStatus("Clipboard is empty.", "error");
-      }
-    } catch (err) {
-      setFormStatus("Clipboard access blocked — paste manually (Ctrl+V).", "error");
-    }
-  }
-
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    if (analyzing || downloading) return;
-    if (!isValidUrl(urlInput.value)) {
-      inputWrap.classList.remove("error");
-      void inputWrap.offsetWidth;
-      inputWrap.classList.add("error");
-      setFormStatus("Please enter a valid video URL.", "error");
-      urlInput.focus();
+  async function run(previewOnly) {
+    if (busy) return;
+    clearResult();
+    const url = input.value.trim();
+    if (!/^(https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}\/[^\s\\]+$/i.test(url)) {
+      message("Paste a single video link from a supported platform.", "error");
+      input.focus();
       return;
     }
-    inputWrap.classList.remove("error");
-    formStatus.className = "status";
-    formStatus.textContent = "";
-    runAnalysis();
+
+    setBusy(true, previewOnly ? "Checking…" : "Working…");
+    try {
+      if (previewOnly) {
+        message("Checking video details…");
+        showPreview(await post("analyze", { url }));
+      } else {
+        showProgress(null, "Preparing download…");
+        const { session } = await post("download", { url, format: format.value, quality: quality.value });
+        offerSave(session, await waitForFile(session));
+      }
+    } catch (error) {
+      zone.hidden = true;
+      if (error.name === "TimeoutError") message("The request timed out. Please try again.", "error");
+      else if (error instanceof TypeError) message("Cannot reach the server. Is the app running?", "error");
+      else message(error.message, "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onPaste(text) {
+    if (busy) return;
+    resetLink();
+    // A phone's Share action may include a caption alongside the URL.
+    const links = text.match(/https?:\/\/[^\s<>"']+/gi);
+    input.value = links?.length === 1 ? links[0] : text.trim();
+    if (links?.length > 1) {
+      message("Paste just one video link.", "error");
+    } else if (auto.checked) {
+      run(false);
+    }
+  }
+
+  input.addEventListener("paste", (event) => {
+    const text = event.clipboardData?.getData("text/plain");
+    if (!text) return;
+    event.preventDefault();
+    onPaste(text);
   });
-
-  inputWrap.addEventListener("animationend", function () {
-    inputWrap.classList.remove("error");
+  input.addEventListener("input", (event) => {
+    if (event.inputType === "insertFromPaste") onPaste(input.value);
+    else resetLink();
   });
-
-  urlInput.addEventListener("input", function () {
-    formStatus.className = "status";
-    formStatus.textContent = "";
+  paste.addEventListener("click", async () => {
+    input.focus();
+    paste.disabled = true;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (busy) return;
+      if (text.trim()) onPaste(text);
+      else message("Clipboard is empty. Copy a video link first.", "error");
+    } catch {
+      if (!busy) message("Clipboard unavailable. Paste directly into the link box.", "error");
+    } finally {
+      paste.disabled = busy;
+    }
   });
-
-  pasteBtn.addEventListener("click", pasteFromClipboard);
-  downloadBtn.addEventListener("click", startDownload);
-  resetBtn.addEventListener("click", resetAll);
-  bindChipGroup(qualityChips);
-  bindChipGroup(formatChips);
-
-  refreshFileSize();
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    run(false);
+  });
+  analyze.addEventListener("click", () => run(true));
+  byId("reset-btn").addEventListener("click", () => {
+    resetLink();
+    input.value = "";
+    input.focus();
+  });
+  byId("help-btn").addEventListener("click", () => byId("help").showModal());
+  auto.addEventListener("change", updateOptions);
+  format.addEventListener("change", updateOptions);
+  updateOptions();
 })();

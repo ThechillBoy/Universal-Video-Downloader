@@ -14,6 +14,7 @@ build/
 dist/
 *.egg-info/
 .eggs/
+node_modules/
 
 # Downloaded media (never commit downloaded videos)
 *.mp4

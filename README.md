@@ -1,177 +1,84 @@
 # Universal Video Downloader
 
-A small self-hosted web app that lets you download a video from a public link by pasting
-it into a browser page, picking a quality and format, and watching a live progress bar.
+Paste a supported public video link into the box. The app starts preparing an MP4 immediately and asks your browser to save the file when it’s ready. You don’t need to run a separate analysis first.
 
-You run one Python command, open the page in your browser, and the app fetches the video
-for you. There is no build step, no database, and no account.
+![Universal Video Downloader with the download-on-paste switch enabled](git-image.png)
 
-> **Please read the [Usage & legal note](#usage--legal-note) before using this project.**
+## Start on Windows
 
----
+1. Install Python 3.11 or newer if you don’t have it. Include the Python launcher or add Python to PATH.
+2. Download the repository using **Code → Download ZIP** on GitHub and extract the whole folder.
+3. Double-click **Start.cmd**. On the first run, it creates a local `.venv` and uses the internet to install the dependencies. Leave the terminal open while downloading.
+4. In the browser, click **Paste** or press **Ctrl+V** in the link box. If the browser asks for a save location, choose one.
 
-## UI Preview
+The launcher selects a free local port. If the browser doesn’t open, copy the address printed in the terminal. Press **Ctrl+C** in the terminal to stop the app.
 
-![Universal Video Downloader UI](git-image.png)
+## Download options
 
-## Features
+- **Formats** include MP4 (default), WebM and MP3 audio. Pick a format before pasting.
+- **Quality** defaults to 1080p. The downloader prefers the highest available resolution up to the selected target. It can use the nearest higher resolution when no lower option exists. Portrait videos use the shorter edge.
+- **Preview** is optional. Turn off **Download on paste**, paste a link, then click **Preview video** for the title, platform, duration and available quality options. Click **Download** or press **Enter** to start.
+- **Save file again** repeats the browser transfer without downloading the video from the platform again. Completed files normally expire after 10 minutes. **Download another** clears the link.
 
-- **Paste a link and go** — one input box, one *Analyze* button, one *Download* button.
-- **Supported platforms:** YouTube, Vimeo, TikTok, Instagram, X / Twitter, Facebook,
-  Dailymotion.
-- **Quality selection:** 360p, 480p, 720p, 1080p, 1440p and 4K (2160p). Qualities the
-  selected video does not offer are automatically greyed out after analysis.
-- **Format selection:** `MP4`, `WebM` video, or `MP3` audio-only.
-- **Video preview panel** showing the title, platform, duration and an estimated file
-  size before you commit to downloading.
-- **Live progress bar** with percentage and transfer speed, streamed from the server.
-- **One-click paste** from the clipboard.
-- **Automatic file save** — when the download finishes the browser saves it with the
-  video's real title as the filename.
-- **Friendly error messages** for common problems (private video, region-locked,
-  needs login, missing ffmpeg, and so on).
-- **Temporary-file design** — downloads are written to a temporary server folder and cleaned up after each download. When running locally, the app is available on your machine; when deployed, the same backend can serve the public web app.
+The app accepts individual public video links from YouTube, Instagram, TikTok, Facebook, X / Twitter, Vimeo and Dailymotion. Availability depends on the source platform and the server’s network. For posts with multiple items, only the first item is processed.
 
----
+## Manual setup
 
-## Technologies used
+Use Python 3.11+ and run these commands in the extracted project folder.
 
-| Layer | Technology |
-| --- | --- |
-| Backend | Python 3 — standard library `http.server.ThreadingHTTPServer` |
-| Download engine | [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) |
-| Media tooling | `ffmpeg` (from your `PATH`, or provided by the optional `imageio-ffmpeg` package) |
-| Frontend | Plain HTML, CSS and JavaScript — no framework, no build step |
-| Progress updates | Server-Sent Events (SSE) |
-| Fonts | Google Fonts (Inter, Space Grotesk) |
-
-There is no `package.json` or bundler. Python dependencies are listed in `requirements.txt`.
-
----
-
-## Project structure
-
-```
-Universal-Video-Downloader-/
-├── index.html     # The page you see in the browser
-├── style.css      # Layout and styling
-├── script.js      # Frontend logic: analyze, progress, save the file
-├── server.py      # Python backend: serves the page and drives yt-dlp
-├── README.md      # This file
-└── .gitignore
-```
-
----
-
-## Public deployment
-
-GitHub Pages can host the HTML/CSS/JS, but it cannot run `server.py`. For a single public URL where the frontend **and** Python backend run together, deploy this repository as a **Render Web Service**. The repository already includes `render.yaml` and `requirements.txt` for this setup.
-
-1. Open Render and create a **New → Web Service**.
-2. Connect `ThechillBoy/Universal-Video-Downloader`.
-3. Use the repository's `render.yaml` configuration (or set Build Command to `pip install -r requirements.txt` and Start Command to `python server.py`).
-4. Deploy and open the generated `*.onrender.com` URL.
-
-The service must listen on `0.0.0.0`; `server.py` is configured to do that when deployed. Render documents that public web services must bind to `0.0.0.0`. citeturn0search2
-
-> Free Render web services are intended for testing/hobby use, can spin down after 15 minutes of inactivity, and have an ephemeral filesystem. Large video downloads can also consume bandwidth quickly. citeturn0search0
-
-## How to run it locally
-
-You need **Python 3** installed. These steps use Windows Command Prompt; the commands
-are the same in PowerShell, with `python`/`py` available on your `PATH`.
-
-### 1. Get the project
-
-```bash
-git clone https://github.com/ThechillBoy/Universal-Video-Downloader.git
-cd Universal-Video-Downloader
-```
-
-### 2. (Recommended) Create a virtual environment
-
-```bash
+```sh
 python -m venv .venv
 ```
 
-Activate it:
+Activate the environment with the command for your shell.
 
-```cmd
-.venv\Scripts\activate
-```
-
-You should see `(.venv)` at the start of your prompt.
-
-### 3. Install the dependencies
-
-```bash
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-```
-
-The `requirements.txt` file installs both `yt-dlp` and `imageio-ffmpeg`. The latter provides an FFmpeg binary when a system FFmpeg is not already available on your `PATH`.
-
-### 4. Start the server
-
-```bash
-python server.py
-```
-
-You will see something like:
-
-```
-Universal Video Downloader backend
-Frontend: http://127.0.0.1:8321
-Uses yt-dlp 2026.8.19 | workdir /tmp/uvd-xxxx
-```
-
-### 5. Open the app
-
-Open this address in your browser:
-
-```
-http://127.0.0.1:8321
-```
-
-Leave the terminal window running. Press `Ctrl + C` in it to stop the server.
-
-To use a different port, set the `PORT` environment variable before starting:
-
-```cmd
-set PORT=9000
-python server.py
-```
-
----
-
-## How to download a video
-
-1. **Paste the video link** into the input box at the top of the page. You can use the
-   **Paste** button, or press `Ctrl + V`.
-2. Click **Analyze Video**. The app reads the link and shows the video's title,
-   platform and duration.
-3. **Choose a quality** — `360p`, `480p`, `720p`, `1080p`, `1440p` or `4K`. Options the
-   video does not offer are greyed out and cannot be selected.
-4. **Choose a format** — `MP4`, `WebM`, or `MP3` for audio only.
-5. Check the **estimated size** shown below the selectors (this is an estimate, not the
-   exact final size).
-6. Click **Download**. A progress bar appears with the percentage and current speed.
-7. When it reaches **100 %**, your browser automatically saves the file. The filename is
-   the video's real title.
-8. Click **Download another video** to start over with a different link.
-
-### Troubleshooting
-
-| Symptom | What to do |
+| Shell | Command |
 | --- | --- |
-| *"Backend required: run python server.py"* | The server is not running. Start it with `python server.py` and reload the page. |
-| *"Cannot reach the backend server"* | The server stopped or another program is using port 8321. Check your terminal, or set a different `PORT`. |
-| *"Unsupported platform"* | Only the listed public platforms are accepted. |
-| *"This video requires login"* / *"private or restricted"* | Only public videos are supported. This app never uses your account or cookies. |
-| *"Server video tools are missing (ffmpeg)"* | Install it with `pip install imageio-ffmpeg`, or install `ffmpeg` on your `PATH`. |
-| *"Not available in your region"* | The video is geo-blocked where the server is running. |
+| Windows Command Prompt | `.venv\Scripts\activate.bat` |
+| PowerShell | `.\.venv\Scripts\Activate.ps1` |
+| macOS / Linux | `source .venv/bin/activate` |
 
----
+Then install the dependencies and start the server.
+
+```sh
+python -m pip install -U -r requirements.txt
+python server.py --open
+```
+
+The default address for the manual setup is [http://127.0.0.1:8321](http://127.0.0.1:8321). Omit `--open` to start without opening a browser. Set `PORT` to change the port.
+
+The Python server uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) with its default dependencies and Deno. It uses FFmpeg from PATH or the binary included in `imageio-ffmpeg`. The frontend uses HTML, CSS and JavaScript with no build step.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| The page opens but requests fail | Run the Python server. Opening `index.html` directly or hosting it on a static site leaves the download API unavailable. |
+| Clipboard access is blocked | Use Ctrl+V, Cmd+V or your phone’s native Paste menu in the link field. |
+| A file is ready but the browser didn’t save it | Click **Save file again** before the link expires. |
+| A platform rejects a public video | Check that the direct video link opens without signing in. Update the tools in the activated environment with `python -m pip install -U -r requirements.txt` and restart. Some platforms block requests from hosting providers. |
+| A conversion is slow | Allow time for FFmpeg to finish, especially when changing containers or converting high-resolution video. |
+
+## Hosting
+
+The included `render.yaml` runs the frontend and backend together as a Python web service. The build command is `pip install -r requirements.txt` and the start command is `python server.py`. The server binds to loopback locally and to `0.0.0.0` on Render. Override the bind address with `HOST`. Set `SESSION_TTL` in seconds to change how long prepared downloads are retained.
+
+Sessions and temporary files live in one server process. Restarting it invalidates pending downloads. If you host this for others, restrict access and set bandwidth, storage and request limits at the host. The built-in server has no account system. Anyone with a valid temporary file URL can retrieve that file until it expires.
+
+## Tests
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The offline tests generate short local media with FFmpeg, exercise yt-dlp and the HTTP endpoints, and check stream types with ffprobe when available. They also cover input errors, quality selection, reconnects, repeated saves and file expiration.
+
+For an optional end-to-end check with Node.js and Google Chrome installed, keep the Python environment active and run the following commands. The test simulates clipboard input and serves the same generated clip locally.
+
+```sh
+npm install --no-save --no-package-lock playwright-core
+node tests/browser.cjs
+```
 
 ## Usage & legal note
 
